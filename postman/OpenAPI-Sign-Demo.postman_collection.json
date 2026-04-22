@@ -1,0 +1,235 @@
+{
+  "info": {
+    "_postman_id": "4d8ccad8-b2fa-4ad8-aa68-f0cabc0bd001",
+    "name": "OpenAPI Sign Demo",
+    "description": "Spring Boot + Redis + MySQL open api signing demo. Includes auto-signing pre-request scripts.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Normal Refund - Auto Sign",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "function canonicalize(value) {",
+              "    if (value === null) {",
+              "        return 'null';",
+              "    }",
+              "    if (typeof value === 'string') {",
+              "        return JSON.stringify(value);",
+              "    }",
+              "    if (typeof value === 'number' || typeof value === 'boolean') {",
+              "        return String(value);",
+              "    }",
+              "    if (Array.isArray(value)) {",
+              "        return '[' + value.map(canonicalize).join(',') + ']';",
+              "    }",
+              "    if (typeof value === 'object') {",
+              "        const keys = Object.keys(value).sort();",
+              "        return '{' + keys.map(key => JSON.stringify(key) + ':' + canonicalize(value[key])).join(',') + '}';",
+              "    }",
+              "    throw new Error('Unsupported JSON type for canonicalization');",
+              "}",
+              "",
+              "const appKey = pm.environment.get('appKey');",
+              "const token = pm.environment.get('token');",
+              "const appSecret = pm.environment.get('appSecret');",
+              "const timestamp = String(Date.now());",
+              "const nonce = CryptoJS.lib.WordArray.random(16).toString();",
+              "const partnerRequestNo = 'PARTNER-REQ-' + Date.now();",
+              "const path = '/open-api/refund';",
+              "",
+              "pm.environment.set('partnerRequestNo', partnerRequestNo);",
+              "pm.environment.set('timestamp', timestamp);",
+              "pm.environment.set('nonce', nonce);",
+              "",
+              "const rawBody = pm.variables.replaceIn(pm.request.body.raw || '');",
+              "const bodyObject = rawBody ? JSON.parse(rawBody) : {};",
+              "const canonicalBody = canonicalize(bodyObject);",
+              "const bodyHash = CryptoJS.SHA256(CryptoJS.enc.Utf8.parse(canonicalBody)).toString(CryptoJS.enc.Hex);",
+              "const canonicalString = ['POST', path, appKey, token, timestamp, nonce, bodyHash].join('\\n');",
+              "const sign = CryptoJS.HmacSHA256(canonicalString, appSecret).toString(CryptoJS.enc.Hex);",
+              "",
+              "pm.environment.set('canonicalBody', canonicalBody);",
+              "pm.environment.set('canonicalString', canonicalString);",
+              "pm.environment.set('sign', sign);",
+              "console.log('partnerRequestNo:', partnerRequestNo);",
+              "console.log('canonicalString:\\n' + canonicalString);",
+              "console.log('sign:', sign);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP status should be 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "const responseJson = pm.response.json();",
+              "pm.test('Business code should be SUCCESS', function () {",
+              "    pm.expect(responseJson.code).to.eql('SUCCESS');",
+              "});",
+              "",
+              "pm.environment.set('lastResponse', JSON.stringify(responseJson));",
+              "if (responseJson.data && responseJson.data.refundNo) {",
+              "    pm.environment.set('lastRefundNo', responseJson.data.refundNo);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "appKey",
+            "value": "{{appKey}}"
+          },
+          {
+            "key": "token",
+            "value": "{{token}}"
+          },
+          {
+            "key": "timestamp",
+            "value": "{{timestamp}}"
+          },
+          {
+            "key": "nonce",
+            "value": "{{nonce}}"
+          },
+          {
+            "key": "sign",
+            "value": "{{sign}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"orderNo\": \"{{orderNo}}\",\n  \"partnerRequestNo\": \"{{partnerRequestNo}}\",\n  \"refundAmountFen\": {{refundAmountFen}},\n  \"reason\": \"{{reason}}\"\n}"
+        },
+        "url": "{{baseUrl}}/open-api/refund",
+        "description": "Normal refund request. Auto generates partnerRequestNo, timestamp, nonce, and sign."
+      },
+      "response": []
+    },
+    {
+      "name": "02 Fixed Nonce Replay Test",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "function canonicalize(value) {",
+              "    if (value === null) {",
+              "        return 'null';",
+              "    }",
+              "    if (typeof value === 'string') {",
+              "        return JSON.stringify(value);",
+              "    }",
+              "    if (typeof value === 'number' || typeof value === 'boolean') {",
+              "        return String(value);",
+              "    }",
+              "    if (Array.isArray(value)) {",
+              "        return '[' + value.map(canonicalize).join(',') + ']';",
+              "    }",
+              "    if (typeof value === 'object') {",
+              "        const keys = Object.keys(value).sort();",
+              "        return '{' + keys.map(key => JSON.stringify(key) + ':' + canonicalize(value[key])).join(',') + '}';",
+              "    }",
+              "    throw new Error('Unsupported JSON type for canonicalization');",
+              "}",
+              "",
+              "const appKey = pm.environment.get('appKey');",
+              "const token = pm.environment.get('token');",
+              "const appSecret = pm.environment.get('appSecret');",
+              "const timestamp = String(Date.now());",
+              "const nonce = pm.environment.get('fixedNonce') || 'nonce-replay-demo-001';",
+              "const partnerRequestNo = pm.environment.get('replayPartnerRequestNo') || 'PARTNER-REQ-REPLAY-001';",
+              "const path = '/open-api/refund';",
+              "",
+              "pm.environment.set('partnerRequestNo', partnerRequestNo);",
+              "pm.environment.set('timestamp', timestamp);",
+              "pm.environment.set('nonce', nonce);",
+              "",
+              "const rawBody = pm.variables.replaceIn(pm.request.body.raw || '');",
+              "const bodyObject = rawBody ? JSON.parse(rawBody) : {};",
+              "const canonicalBody = canonicalize(bodyObject);",
+              "const bodyHash = CryptoJS.SHA256(CryptoJS.enc.Utf8.parse(canonicalBody)).toString(CryptoJS.enc.Hex);",
+              "const canonicalString = ['POST', path, appKey, token, timestamp, nonce, bodyHash].join('\\n');",
+              "const sign = CryptoJS.HmacSHA256(canonicalString, appSecret).toString(CryptoJS.enc.Hex);",
+              "",
+              "pm.environment.set('canonicalBody', canonicalBody);",
+              "pm.environment.set('canonicalString', canonicalString);",
+              "pm.environment.set('sign', sign);",
+              "console.log('fixed nonce:', nonce);",
+              "console.log('canonicalString:\\n' + canonicalString);",
+              "console.log('sign:', sign);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP status should be 200 or 409', function () {",
+              "    pm.expect([200, 409]).to.include(pm.response.code);",
+              "});",
+              "",
+              "const responseJson = pm.response.json();",
+              "console.log('Replay test response:', responseJson);",
+              "pm.environment.set('lastReplayResponse', JSON.stringify(responseJson));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "appKey",
+            "value": "{{appKey}}"
+          },
+          {
+            "key": "token",
+            "value": "{{token}}"
+          },
+          {
+            "key": "timestamp",
+            "value": "{{timestamp}}"
+          },
+          {
+            "key": "nonce",
+            "value": "{{nonce}}"
+          },
+          {
+            "key": "sign",
+            "value": "{{sign}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"orderNo\": \"{{orderNo}}\",\n  \"partnerRequestNo\": \"{{partnerRequestNo}}\",\n  \"refundAmountFen\": {{refundAmountFen}},\n  \"reason\": \"{{reason}}\"\n}"
+        },
+        "url": "{{baseUrl}}/open-api/refund",
+        "description": "Send this request twice. The second call should return NONCE_REPLAY because nonce is fixed."
+      },
+      "response": []
+    }
+  ],
+  "event": []
+}
